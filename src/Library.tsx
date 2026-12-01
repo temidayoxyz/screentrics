@@ -293,6 +293,21 @@ export default function Library({
     );
   }, [previews, picker, pickerQuery]);
 
+  async function popOutWidget() {
+    try {
+      const widget = await WebviewWindow.getByLabel("widget");
+      if (!widget) {
+        onError("Desktop widget is available in the Tauri desktop app.");
+        return;
+      }
+      await widget.show();
+      await widget.setFocus();
+      await getCurrentWindow().hide();
+    } catch (error) {
+      onError(messageOf(error));
+    }
+  }
+
   return (
     <div className="library">
       <header className="library-head" data-tauri-drag-region>
@@ -315,6 +330,14 @@ export default function Library({
         </label>
 
         <div className="head-utils">
+          <button
+            className="text-button"
+            title="Switch to floating desktop widget"
+            onClick={() => void popOutWidget()}
+          >
+            <Icon name="pip" />
+            <span>Widget</span>
+          </button>
           <button
             className="icon-button"
             aria-label="Keyboard shortcuts"

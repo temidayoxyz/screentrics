@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import Editor from "./Editor";
 import Library, { useCaptureEvents } from "./Library";
 import RegionOverlay from "./RegionOverlay";
+import Widget from "./Widget";
 import {
   createDoc,
   isDoc,
@@ -19,7 +20,9 @@ import {
 type LibraryPayload = { captures: unknown[]; thumbs: { id: string; thumb: string }[] };
 
 export default function App() {
-  if (new URLSearchParams(window.location.search).get("view") === "overlay") return <RegionOverlay />;
+  const view = new URLSearchParams(window.location.search).get("view");
+  if (view === "overlay") return <RegionOverlay />;
+  if (view === "widget") return <Widget />;
   return <Studio />;
 }
 
@@ -90,6 +93,27 @@ function Studio() {
   }, []);
 
   useCaptureEvents(onCapture, onError);
+
+  useEffect(() => {
+    let alive = true;
+    const stops: Array<() => void> = [];
+    void import("@tauri-apps/api/event")
+      .then(async ({ listen }) => {
+        const cap = await listen<Captured>("widget-captured", (e) => onCapture(e.payload, "Screen capture"));
+        const proj = await listen<RecordingProject>("widget-project-created", (e) => onProjectCreated(e.payload));
+        if (!alive) {
+          cap();
+          proj();
+          return;
+        }
+        stops.push(cap, proj);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+      stops.forEach((s) => s());
+    };
+  }, [onCapture, onProjectCreated]);
 
   const activeDoc = docs.find((doc) => doc.id === activeId) ?? null;
   const activeProject = projects.find((p) => p.project.id === activeProjectId)?.project ?? null;
