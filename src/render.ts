@@ -1,4 +1,4 @@
-import { frameOf, type Annotation, type CaptureDoc, type Crop } from "./types";
+import { frameOf, uid, type Annotation, type AspectRatio, type CaptureDoc, type Crop, type ZoomClip } from "./types";
 
 export type Layout = {
   width: number;
@@ -10,7 +10,7 @@ export type Layout = {
   outerRadius: number;
 };
 
-export const WALLPAPER_COUNT = 4;
+export const WALLPAPER_COUNT = 8;
 
 function clampRadius(value: number, width: number, height: number) {
   return Math.max(0, Math.min(value, Math.min(width, height) / 2));
@@ -25,27 +25,51 @@ function cornerRadii(style: number, radius: number, width: number, height: numbe
   return [round, round, round, round];
 }
 
+function targetAspect(ratio?: AspectRatio): number | null {
+  if (ratio === "16:9") return 16 / 9;
+  if (ratio === "4:3") return 4 / 3;
+  if (ratio === "1:1") return 1;
+  if (ratio === "9:16") return 9 / 16;
+  return null;
+}
+
 export function layoutOf(doc: CaptureDoc): Layout {
   const cropW = Math.max(2, doc.width * doc.crop.w);
   const cropH = Math.max(2, doc.height * doc.crop.h);
   const pad = doc.style.padding;
   const room = Math.ceil(doc.style.shadowBlur + Math.abs(doc.style.shadowY) + 28);
-  const card = { x: room, y: room, w: cropW + pad * 2, h: cropH + pad * 2 };
+  let cardW = cropW + pad * 2;
+  let cardH = cropH + pad * 2;
+  const desired = targetAspect(doc.style.aspectRatio);
+  if (desired) {
+    const current = cardW / cardH;
+    if (current < desired) {
+      cardW = cardH * desired;
+    } else if (current > desired) {
+      cardH = cardW / desired;
+    }
+  }
+  const card = { x: room, y: room, w: cardW, h: cardH };
   const radii = cornerRadii(doc.style.borderStyle, doc.style.radius, cropW, cropH);
   return {
     width: Math.round(card.w + room * 2),
     height: Math.round(card.h + room * 2),
     room,
     card,
-    image: { x: room + pad, y: room + pad, w: cropW, h: cropH },
+    image: {
+      x: room + (cardW - cropW) / 2,
+      y: room + (cardH - cropH) / 2,
+      w: cropW,
+      h: cropH,
+    },
     radii,
-    outerRadius: pad > 8 ? Math.max(22, radii[0]) : radii[0],
+    outerRadius: pad > 8 || desired ? Math.max(22, radii[0]) : radii[0],
   };
 }
 
-export function zoomAt(doc: CaptureDoc, time: number) {
+export function zoomStateAt(doc: CaptureDoc, time: number): { zoom: number; focusX: number; focusY: number } {
   const clip = doc.motion.zooms.find((item) => time >= item.start && time <= item.end);
-  if (!clip) return 1;
+  if (!clip) return { zoom: 1, focusX: 0, focusY: 0 };
   const span = Math.max(0.05, clip.end - clip.start);
   const t = Math.min(1, Math.max(0, (time - clip.start) / span));
   const edge = 0.22;
@@ -53,7 +77,50 @@ export function zoomAt(doc: CaptureDoc, time: number) {
   if (t < edge) amount = t / edge;
   else if (t > 1 - edge) amount = (1 - t) / edge;
   const eased = amount * amount * (3 - 2 * amount);
-  return 1 + (clip.scale - 1) * eased;
+  return {
+    zoom: 1 + (clip.scale - 1) * eased,
+    focusX: (clip.focusX ?? 0) * eased,
+    focusY: (clip.focusY ?? 0) * eased,
+  };
+}
+
+export function zoomAt(doc: CaptureDoc, time: number) {
+  return zoomStateAt(doc, time).zoom;
+}
+
+export function generateAutoZooms(cursor: [number, number][], fps: number, duration: number): ZoomClip[] {
+  if (!cursor.length || duration < 1.2) return [];
+  const step = Math.max(1, Math.round(fps * 0.4));
+  const clips: ZoomClip[] = [];
+  let i = 0;
+  while (i < cursor.length) {
+    const [cx, cy] = cursor[i];
+    let j = i + 1;
+    while (j < cursor.length) {
+      const [nx, ny] = cursor[j];
+      if (Math.hypot(nx - cx, ny - cy) > 0.08) break;
+      j += 1;
+    }
+    const dwellSecs = (j - i) / fps;
+    if (dwellSecs >= 0.8 && dwellSecs <= 4.5) {
+      const start = Math.max(0, i / fps - 0.2);
+      const end = Math.min(duration, j / fps + 0.2);
+      if (end - start >= 0.9 && !clips.some((c) => start < c.end + 0.4 && end > c.start - 0.4)) {
+        clips.push({
+          id: uid(),
+          start: Number(start.toFixed(2)),
+          end: Number(end.toFixed(2)),
+          scale: 1.65,
+          focusX: Math.round((0.5 - cx) * 140),
+          focusY: Math.round((0.5 - cy) * 140),
+        });
+      }
+      i = j + step;
+    } else {
+      i += step;
+    }
+  }
+  return clips.slice(0, 8);
 }
 
 export function captionAt(doc: CaptureDoc, time: number) {
@@ -109,11 +176,39 @@ function paintWallpaper(ctx: CanvasRenderingContext2D, index: number, w: number,
     sky.addColorStop(1, "#101820");
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, w, h);
-  } else {
+  } else if (choice === 3) {
     const wash = ctx.createLinearGradient(0, h, w, 0);
     wash.addColorStop(0, "#08384a");
     wash.addColorStop(0.5, "#1aa58d");
     wash.addColorStop(1, "#b7fff2");
+    ctx.fillStyle = wash;
+    ctx.fillRect(0, 0, w, h);
+  } else if (choice === 4) {
+    const wash = ctx.createLinearGradient(0, 0, w, h);
+    wash.addColorStop(0, "#0b1016");
+    wash.addColorStop(0.55, "#182232");
+    wash.addColorStop(1, "#0f172a");
+    ctx.fillStyle = wash;
+    ctx.fillRect(0, 0, w, h);
+  } else if (choice === 5) {
+    const wash = ctx.createLinearGradient(0, 0, w, h);
+    wash.addColorStop(0, "#4c1d95");
+    wash.addColorStop(0.5, "#db2777");
+    wash.addColorStop(1, "#f97316");
+    ctx.fillStyle = wash;
+    ctx.fillRect(0, 0, w, h);
+  } else if (choice === 6) {
+    const wash = ctx.createLinearGradient(0, h, w, 0);
+    wash.addColorStop(0, "#064e3b");
+    wash.addColorStop(0.55, "#059669");
+    wash.addColorStop(1, "#6ee7b7");
+    ctx.fillStyle = wash;
+    ctx.fillRect(0, 0, w, h);
+  } else {
+    const wash = ctx.createLinearGradient(0, 0, w, h);
+    wash.addColorStop(0, "#1e1b4b");
+    wash.addColorStop(0.45, "#0284c7");
+    wash.addColorStop(1, "#5eead4");
     ctx.fillStyle = wash;
     ctx.fillRect(0, 0, w, h);
   }
@@ -326,6 +421,9 @@ export function renderComposition(
   doc: CaptureDoc,
   options: {
     zoom: number;
+    focusX?: number;
+    focusY?: number;
+    cursor?: [number, number] | null;
     caption: string | null;
     overlay?: HTMLImageElement | null;
     selectedId: string | null;
@@ -335,7 +433,12 @@ export function renderComposition(
 ) {
   const lay = layoutOf(doc);
   const frame = frameOf(doc.style);
-  const placed = placedImage(lay, frame, options.zoom);
+  const effectiveFrame = {
+    ...frame,
+    focusX: Math.max(-100, Math.min(100, frame.focusX + (options.focusX ?? 0))),
+    focusY: Math.max(-100, Math.min(100, frame.focusY + (options.focusY ?? 0))),
+  };
+  const placed = placedImage(lay, effectiveFrame, options.zoom);
   const perspective = Math.max(lay.card.w, lay.card.h) * 2.4;
   ctx.clearRect(0, 0, lay.width, lay.height);
   paintBackground(ctx, doc, lay.card, options.background, true);
@@ -365,6 +468,9 @@ function paintCard(
   placed: { x: number; y: number; w: number; h: number },
   options: {
     zoom: number;
+    focusX?: number;
+    focusY?: number;
+    cursor?: [number, number] | null;
     caption: string | null;
     overlay?: HTMLImageElement | null;
     selectedId: string | null;
@@ -384,6 +490,13 @@ function paintCard(
   const sh = Math.max(1, doc.crop.h * sourceHeight);
   ctx.drawImage(source, sx, sy, sw, sh, 0, 0, placed.w, placed.h);
   drawAnnotations(ctx, doc, local, options.selectedId);
+  if (options.cursor && doc.style.showCursor !== false) {
+    const cx = ((options.cursor[0] - doc.crop.x) / doc.crop.w) * placed.w;
+    const cy = ((options.cursor[1] - doc.crop.y) / doc.crop.h) * placed.h;
+    if (cx >= -20 && cy >= -20 && cx <= placed.w + 20 && cy <= placed.h + 20) {
+      drawCursor(ctx, cx, cy, scale * (doc.style.cursorSize ?? 1));
+    }
+  }
   ctx.restore();
 
   if (doc.style.thickness > 0) {
@@ -428,6 +541,32 @@ function paintCard(
     }
     ctx.restore();
   }
+}
+
+function drawCursor(ctx: CanvasRenderingContext2D, x: number, y: number, size: number) {
+  const s = Math.max(0.5, size);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s, s);
+  ctx.shadowColor = "rgba(0, 0, 0, 0.36)";
+  ctx.shadowBlur = 8;
+  ctx.shadowOffsetY = 3;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(0, 22);
+  ctx.lineTo(5.5, 17);
+  ctx.lineTo(9.5, 25);
+  ctx.lineTo(12.8, 23.4);
+  ctx.lineTo(8.8, 15.4);
+  ctx.lineTo(15.5, 15.4);
+  ctx.closePath();
+  ctx.fillStyle = "#111827";
+  ctx.fill();
+  ctx.shadowColor = "transparent";
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "#ffffff";
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawOverlay(
