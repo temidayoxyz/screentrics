@@ -202,15 +202,14 @@ fn useful_window(window: &Window) -> Option<WindowInfo> {
     let app = window.app_name().unwrap_or_default();
     let width = window.width().unwrap_or(0);
     let height = window.height().unwrap_or(0);
-    if title.trim().is_empty() || width < 80 || height < 80 || window.is_minimized().unwrap_or(false)
+    if title.trim().is_empty()
+        || width < 80
+        || height < 80
+        || window.is_minimized().unwrap_or(false)
     {
         return None;
     }
-    let blocked = [
-        "Program Manager",
-        "Windows Input Experience",
-        "MSCTFIME UI",
-    ];
+    let blocked = ["Program Manager", "Windows Input Experience", "MSCTFIME UI"];
     if blocked.iter().any(|name| title.eq_ignore_ascii_case(name))
         || title.to_lowercase().contains("screentrics")
         || app.to_lowercase().contains("screentrics")
@@ -224,6 +223,106 @@ fn useful_window(window: &Window) -> Option<WindowInfo> {
         width,
         height,
     })
+}
+
+#[derive(Clone)]
+pub enum PreviewTarget {
+    Monitor(usize),
+    Window(String),
+}
+
+pub struct SourcePreview {
+    pub target: PreviewTarget,
+    pub label: String,
+    pub detail: String,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+fn readable_title(title: &str) -> String {
+    let head = title.split(" — ").next().unwrap_or(title).trim();
+    if head.contains('\\') || head.contains('/') {
+        head.rsplit(['\\', '/']).next().unwrap_or(head).to_string()
+    } else {
+        head.to_string()
+    }
+}
+
+fn readable_app(app: &str) -> String {
+    app.rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(app)
+        .trim_end_matches(".exe")
+        .trim_end_matches(".EXE")
+        .to_string()
+}
+
+fn preview_rgba(image: &RgbaImage) -> (u32, u32, Vec<u8>) {
+    let longest = image.width().max(image.height()).max(1);
+    let scale = (280.0 / longest as f32).min(1.0);
+    let width = ((image.width() as f32) * scale).round().max(1.0) as u32;
+    let height = ((image.height() as f32) * scale).round().max(1.0) as u32;
+    let thumb =
+        image::imageops::resize(image, width, height, image::imageops::FilterType::Triangle);
+    (width, height, thumb.into_raw())
+}
+
+/// Small live pictures for the source picker. Nothing is written into the library.
+pub fn source_previews() -> Result<Vec<SourcePreview>, String> {
+    let monitors = Monitor::all().map_err(|error| error.to_string())?;
+    let mut previews = Vec::new();
+    for (index, monitor) in monitors.iter().enumerate() {
+        let image = match monitor.capture_image() {
+            Ok(image) => image,
+            Err(_) => continue,
+        };
+        let (width, height, rgba) = preview_rgba(&image);
+        let name = monitor_name(monitor, index);
+        let label = if monitor.is_primary().unwrap_or(false) {
+            format!("{name} (Primary)")
+        } else {
+            name
+        };
+        previews.push(SourcePreview {
+            target: PreviewTarget::Monitor(index),
+            label,
+            detail: format!(
+                "{}×{}",
+                monitor.width().unwrap_or(0),
+                monitor.height().unwrap_or(0)
+            ),
+            width,
+            height,
+            rgba,
+        });
+    }
+    let mut windows = Window::all().map_err(|error| error.to_string())?;
+    windows.sort_by_key(|window| window.title().unwrap_or_default().to_lowercase());
+    let mut shown = 0;
+    for window in windows {
+        if shown >= 16 {
+            break;
+        }
+        let Some(info) = useful_window(&window) else {
+            continue;
+        };
+        let image = match window.capture_image() {
+            Ok(image) => image,
+            Err(_) => continue,
+        };
+        let (width, height, rgba) = preview_rgba(&image);
+        previews.push(SourcePreview {
+            target: PreviewTarget::Window(info.id),
+            label: readable_title(&info.title),
+            detail: readable_app(&info.app),
+            width,
+            height,
+            rgba,
+        });
+        shown += 1;
+    }
+    Ok(previews)
 }
 
 pub fn list_sources_blocking() -> Result<Sources, String> {
@@ -296,7 +395,13 @@ pub fn capture_window_blocking(id: String) -> Result<Captured, String> {
     let windows = Window::all().map_err(|error| error.to_string())?;
     let window = windows
         .into_iter()
-        .find(|window| window.id().map(|value| value.to_string()).unwrap_or_default() == id)
+        .find(|window| {
+            window
+                .id()
+                .map(|value| value.to_string())
+                .unwrap_or_default()
+                == id
+        })
         .ok_or("That window is no longer open.")?;
     let image = window
         .capture_image()
@@ -433,10 +538,10 @@ pub fn write_export(path: String, data_base64: String) -> Result<(), String> {
     let bytes = STANDARD
         .decode(raw.trim())
         .map_err(|_| "Could not read the exported file.".to_string())?;
-    if let Some(parent) = Path::new(&path).parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        }
+    if let Some(parent) = Path::new(&path).parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
     fs::write(path, bytes).map_err(|error| format!("Could not write the file. {error}"))
 }
