@@ -16,6 +16,8 @@ export type Annotation = {
   size?: number;
 };
 
+export type AspectRatio = "auto" | "16:9" | "4:3" | "1:1" | "9:16";
+
 export type CaptureStyle = {
   padding: number;
   backgroundMode: "wallpaper" | "color" | "gradient" | "image";
@@ -37,9 +39,19 @@ export type CaptureStyle = {
   rotateX: number;
   rotateY: number;
   rotateZ: number;
+  aspectRatio?: AspectRatio;
+  showCursor?: boolean;
+  cursorSize?: number;
 };
 
-export type ZoomClip = { id: string; start: number; end: number; scale: number };
+export type ZoomClip = {
+  id: string;
+  start: number;
+  end: number;
+  scale: number;
+  focusX?: number;
+  focusY?: number;
+};
 export type TextClip = { id: string; start: number; end: number; text: string };
 export type ImageClip = { id: string; start: number; end: number; src: string };
 
@@ -78,6 +90,213 @@ export type MonitorInfo = {
 
 export type WindowInfo = { id: string; title: string; app: string; width: number; height: number };
 
+export type SourcePreview = {
+  kind: "monitor" | "window";
+  id: string;
+  label: string;
+  detail: string;
+  width: number;
+  height: number;
+  thumb: string;
+};
+
+export type RecordingStatus = {
+  running: boolean;
+  paused: boolean;
+  frames: number;
+  fps: number;
+  elapsedSecs: number;
+  error: string;
+  projectId: string | null;
+};
+
+export type RecordingProject = {
+  version: number;
+  id: string;
+  name: string;
+  created_at: number;
+  fps: number;
+  width: number;
+  height: number;
+  frame_count: number;
+  trim_start: number;
+  trim_end: number;
+  zoom: number;
+  source: string;
+  cursor: [number, number][];
+};
+
+export type ProjectSummary = {
+  project: RecordingProject;
+  thumb: string | null;
+};
+
+export type ProjectStudioData = {
+  style: CaptureStyle;
+  motion: Motion;
+  crop: Crop;
+  annotations: Annotation[];
+};
+
+export type AppSettings = {
+  countdown: 0 | 3 | 5;
+  autoCopyStill: boolean;
+  hideOnRecord: boolean;
+  showCursorDefault: boolean;
+};
+
+const SETTINGS_KEY = "screentrics-settings-v1";
+
+export function loadSettings(): AppSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<AppSettings>;
+      return {
+        countdown: parsed.countdown === 0 || parsed.countdown === 5 ? parsed.countdown : 3,
+        autoCopyStill: parsed.autoCopyStill ?? false,
+        hideOnRecord: parsed.hideOnRecord ?? true,
+        showCursorDefault: parsed.showCursorDefault ?? true,
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return {
+    countdown: 3,
+    autoCopyStill: false,
+    hideOnRecord: true,
+    showCursorDefault: true,
+  };
+}
+
+export function saveSettings(settings: AppSettings) {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export type StylePreset = {
+  id: string;
+  name: string;
+  swatch: string;
+  style: Partial<CaptureStyle>;
+};
+
+export const STYLE_PRESETS: StylePreset[] = [
+  {
+    id: "studio",
+    name: "Studio",
+    swatch: "linear-gradient(135deg, #0f6e56 0%, #1a3a4a 100%)",
+    style: {
+      padding: 64,
+      backgroundMode: "wallpaper",
+      wallpaper: 3,
+      radius: 14,
+      thickness: 0,
+      shadowBlur: 36,
+      shadowY: 18,
+      shadowOpacity: 24,
+      rotateX: 0,
+      rotateY: 0,
+      rotateZ: 0,
+    },
+  },
+  {
+    id: "dawn",
+    name: "Dawn",
+    swatch: "linear-gradient(135deg, #ffb03a 0%, #2d62ff 100%)",
+    style: {
+      padding: 72,
+      backgroundMode: "wallpaper",
+      wallpaper: 0,
+      radius: 16,
+      thickness: 0,
+      shadowBlur: 42,
+      shadowY: 22,
+      shadowOpacity: 28,
+      rotateX: 0,
+      rotateY: 0,
+      rotateZ: 0,
+    },
+  },
+  {
+    id: "midnight",
+    name: "Midnight",
+    swatch: "linear-gradient(135deg, #0f1419 0%, #1e293b 100%)",
+    style: {
+      padding: 56,
+      backgroundMode: "wallpaper",
+      wallpaper: 4,
+      radius: 12,
+      thickness: 1,
+      borderColor: "#334155",
+      shadowBlur: 44,
+      shadowY: 20,
+      shadowOpacity: 40,
+      rotateX: 0,
+      rotateY: 0,
+      rotateZ: 0,
+    },
+  },
+  {
+    id: "glass",
+    name: "Glass",
+    swatch: "linear-gradient(135deg, #6d5cff 0%, #c7b6ff 100%)",
+    style: {
+      padding: 68,
+      backgroundMode: "wallpaper",
+      wallpaper: 1,
+      radius: 18,
+      thickness: 4,
+      borderColor: "#ffffff",
+      shadowBlur: 32,
+      shadowY: 16,
+      shadowOpacity: 22,
+      rotateX: 0,
+      rotateY: 0,
+      rotateZ: 0,
+    },
+  },
+  {
+    id: "minimal",
+    name: "Minimal",
+    swatch: "linear-gradient(135deg, #f2f4f7 0%, #e3e6ec 100%)",
+    style: {
+      padding: 36,
+      backgroundMode: "color",
+      backgroundColor: "#f2f4f7",
+      radius: 10,
+      thickness: 1,
+      borderColor: "#d4d8e0",
+      shadowBlur: 18,
+      shadowY: 8,
+      shadowOpacity: 12,
+      rotateX: 0,
+      rotateY: 0,
+      rotateZ: 0,
+    },
+  },
+  {
+    id: "raw",
+    name: "Clean",
+    swatch: "linear-gradient(135deg, #1a1e27 0%, #1a1e27 100%)",
+    style: {
+      padding: 0,
+      radius: 0,
+      thickness: 0,
+      shadowBlur: 0,
+      shadowY: 0,
+      shadowOpacity: 0,
+      rotateX: 0,
+      rotateY: 0,
+      rotateZ: 0,
+    },
+  },
+];
+
 export function uid() {
   return Math.random().toString(36).slice(2, 10);
 }
@@ -104,6 +323,9 @@ export function defaultStyle(): CaptureStyle {
     rotateX: 0,
     rotateY: 0,
     rotateZ: 0,
+    aspectRatio: "auto",
+    showCursor: true,
+    cursorSize: 1,
   };
 }
 
