@@ -38,6 +38,21 @@
         "resizable": false,
         "shadow": false,
         "focus": false
+      },
+      {
+        "label": "widget",
+        "title": "Screentrics widget",
+        "url": "index.html?view=widget",
+        "width": 390,
+        "height": 72,
+        "visible": false,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "center": true
       }
     ],
     "security": {
