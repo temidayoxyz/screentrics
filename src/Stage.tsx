@@ -34,6 +34,9 @@ type StageProps = {
   mode: "static" | "motion";
   playhead: number;
   zoom: number;
+  focusX?: number;
+  focusY?: number;
+  cursor?: [number, number] | null;
   caption: string | null;
   overlay: HTMLImageElement | null;
   cropMode: boolean;
@@ -54,6 +57,9 @@ export default function Stage({
   mode,
   playhead,
   zoom,
+  focusX,
+  focusY,
+  cursor,
   caption,
   overlay,
   cropMode,
@@ -90,6 +96,9 @@ export default function Stage({
       ctx.setTransform(fit * dpr, 0, 0, fit * dpr, 0, 0);
       renderComposition(ctx, image, image.naturalWidth, image.naturalHeight, current, {
         zoom: mode === "motion" ? zoom : 1,
+        focusX: mode === "motion" ? focusX : 0,
+        focusY: mode === "motion" ? focusY : 0,
+        cursor: mode === "motion" ? cursor : null,
         caption: mode === "motion" ? caption : null,
         overlay: mode === "motion" ? overlay : null,
         selectedId: mode === "static" ? selectedId : null,
@@ -101,7 +110,7 @@ export default function Stage({
     const observer = new ResizeObserver(draw);
     observer.observe(frame);
     return () => observer.disconnect();
-  }, [image, background, doc, mode, zoom, caption, overlay, cropMode, selectedId, playhead]);
+  }, [image, background, doc, mode, zoom, focusX, focusY, cursor, caption, overlay, cropMode, selectedId, playhead]);
 
   function compositionPoint(event: React.PointerEvent<HTMLCanvasElement>) {
     const canvas = canvasRef.current;
