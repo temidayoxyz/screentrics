@@ -71,7 +71,11 @@ function Studio() {
 
   const onCapture = useCallback((captured: Captured, title: string) => {
     const doc = createDoc(captured, title);
-    setDocs((current) => [doc, ...current.filter((item) => item.id !== doc.id)]);
+    setDocs((current) => {
+      const next = [doc, ...current.filter((item) => item.id !== doc.id)];
+      invoke("save_library", { captures: next }).catch((error) => setNotice(messageOf(error)));
+      return next;
+    });
     setThumbs((current) => ({ ...current, [captured.id]: captured.thumb }));
     setActiveProjectId(null);
     setActiveId(doc.id);

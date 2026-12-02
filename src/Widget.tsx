@@ -142,10 +142,24 @@ export default function Widget() {
     }
   }
 
+  async function startDragging(e: React.PointerEvent) {
+    if (e.button !== 0) return;
+    try {
+      await getCurrentWindow().startDragging();
+    } catch {
+      // fallback to data-tauri-drag-region
+    }
+  }
+
   return (
     <div className="widget-shell">
       <div className="widget-pill">
-        <div className="widget-drag" data-tauri-drag-region title="Drag widget">
+        <div
+          className="widget-drag"
+          data-tauri-drag-region
+          title="Drag widget"
+          onPointerDown={(e) => void startDragging(e)}
+        >
           <Icon name="grip-vertical" />
         </div>
 
