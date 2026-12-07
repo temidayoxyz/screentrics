@@ -183,10 +183,23 @@ fn store_image(image: RgbaImage) -> Result<Captured, String> {
 }
 
 fn monitor_name(monitor: &Monitor, index: usize) -> String {
-    monitor
+    let raw = monitor
         .friendly_name()
         .or_else(|_| monitor.name())
-        .unwrap_or_else(|_| format!("Screen {}", index + 1))
+        .unwrap_or_default();
+    let trimmed = raw.trim();
+    let is_generic = trimmed.is_empty()
+        || trimmed.to_ascii_lowercase().starts_with("unknown monitor")
+        || trimmed.starts_with(r"\\.\DISPLAY");
+    if is_generic {
+        if monitor.is_primary().unwrap_or(false) {
+            "Main Display".to_string()
+        } else {
+            format!("Display {}", index + 1)
+        }
+    } else {
+        trimmed.to_string()
+    }
 }
 
 fn primary_monitor(monitors: &[Monitor]) -> Result<&Monitor, String> {
@@ -229,7 +242,34 @@ fn useful_window(window: &Window) -> Option<WindowInfo> {
 pub enum PreviewTarget {
     Monitor(usize),
     Window(String),
+    Region { nx: f64, ny: f64, nw: f64, nh: f64 },
 }
+
+#[cfg(windows)]
+pub fn focus_window_by_id(id: &str) {
+    let Ok(hwnd_num) = id.parse::<usize>() else {
+        return;
+    };
+    let hwnd = hwnd_num as *mut std::ffi::c_void;
+    unsafe extern "system" {
+        fn IsIconic(hwnd: *mut std::ffi::c_void) -> i32;
+        fn ShowWindow(hwnd: *mut std::ffi::c_void, cmd: i32) -> i32;
+        fn SetForegroundWindow(hwnd: *mut std::ffi::c_void) -> i32;
+        fn BringWindowToTop(hwnd: *mut std::ffi::c_void) -> i32;
+    }
+    unsafe {
+        if IsIconic(hwnd) != 0 {
+            ShowWindow(hwnd, 9);
+        } else {
+            ShowWindow(hwnd, 5);
+        }
+        BringWindowToTop(hwnd);
+        SetForegroundWindow(hwnd);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn focus_window_by_id(_id: &str) {}
 
 pub struct SourcePreview {
     pub target: PreviewTarget,
@@ -416,9 +456,16 @@ pub async fn capture_window(id: String) -> Result<Captured, String> {
         .map_err(|error| error.to_string())?
 }
 
-pub fn capture_region_blocking(nx: f64, ny: f64, nw: f64, nh: f64) -> Result<Captured, String> {
+pub fn capture_region_bounds(
+    nx: f64,
+    ny: f64,
+    nw: f64,
+    nh: f64,
+) -> Result<(Monitor, i32, i32, u32, u32, u32, u32), String> {
     let monitors = Monitor::all().map_err(|error| error.to_string())?;
     let monitor = primary_monitor(&monitors)?.clone();
+    let mon_x = monitor.x().unwrap_or(0);
+    let mon_y = monitor.y().unwrap_or(0);
     let frame_width = monitor.width().map_err(|error| error.to_string())?;
     let frame_height = monitor.height().map_err(|error| error.to_string())?;
     let mut x = (nx.clamp(0.0, 1.0) * frame_width as f64).floor() as u32;
@@ -433,6 +480,11 @@ pub fn capture_region_blocking(nx: f64, ny: f64, nw: f64, nh: f64) -> Result<Cap
     }
     width = width.min(frame_width - x).max(1);
     height = height.min(frame_height - y).max(1);
+    Ok((monitor, mon_x, mon_y, x, y, width, height))
+}
+
+pub fn capture_region_blocking(nx: f64, ny: f64, nw: f64, nh: f64) -> Result<Captured, String> {
+    let (monitor, _, _, x, y, width, height) = capture_region_bounds(nx, ny, nw, nh)?;
     let image = monitor
         .capture_region(x, y, width, height)
         .map_err(|error| format!("Could not capture that area. {error}"))?;
