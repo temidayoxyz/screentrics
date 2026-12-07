@@ -1589,12 +1589,23 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .clip-field input { width: 96px; accent-color: var(--accent); }
 .clip-field em { font-style: normal; font-family: var(--mono); min-width: 36px; }
 
-/* --- Floating Desktop Widget --- */
+/* --- Floating Desktop Widget & Transparent Overlay --- */
 html.widget-mode,
 html.widget-mode body,
-html.widget-mode #root {
+html.widget-mode #root,
+html.overlay-mode,
+html.overlay-mode body,
+html.overlay-mode #root {
   background: transparent !important;
   overflow: hidden;
+}
+
+.overlay-hint {
+  display: inline-block;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(16, 20, 24, 0.78);
+  backdrop-filter: blur(8px);
 }
 
 .widget-shell {
