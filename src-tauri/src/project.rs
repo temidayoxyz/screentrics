@@ -102,6 +102,9 @@ pub fn create(id: String, name: String, source: &PreviewTarget) -> std::io::Resu
         source: match source {
             PreviewTarget::Monitor(index) => format!("monitor:{index}"),
             PreviewTarget::Window(id) => format!("window:{id}"),
+            PreviewTarget::Region { nx, ny, nw, nh } => {
+                format!("region:{nx:.4},{ny:.4},{nw:.4},{nh:.4}")
+            }
         },
         cursor: Vec::new(),
     };
