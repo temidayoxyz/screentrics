@@ -51,6 +51,7 @@ export default function Widget() {
     setError("");
     setBusy(true);
     try {
+      localStorage.setItem("screentrics-region-intent", "screenshot");
       const bounds = await invoke<{ x: number; y: number; width: number; height: number }>("primary_bounds");
       const overlay = await WebviewWindow.getByLabel("overlay");
       if (!overlay) throw new Error("Overlay unavailable");
