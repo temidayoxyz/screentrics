@@ -102,6 +102,7 @@ pub async fn list_source_previews() -> Result<Vec<SourcePreviewDto>, String> {
             let (kind, id) = match p.target {
                 PreviewTarget::Monitor(idx) => ("monitor".to_string(), idx.to_string()),
                 PreviewTarget::Window(wid) => ("window".to_string(), wid),
+                PreviewTarget::Region { .. } => continue,
             };
             let thumb = rgba_to_jpeg_data_url(p.width, p.height, p.rgba)?;
             out.push(SourcePreviewDto {
@@ -137,7 +138,25 @@ pub fn start_recording(
                 .map_err(|_| "Invalid monitor index.".to_string())?;
             PreviewTarget::Monitor(index)
         }
-        "window" => PreviewTarget::Window(target_id),
+        "window" => {
+            capture::focus_window_by_id(&target_id);
+            PreviewTarget::Window(target_id)
+        }
+        "region" => {
+            let parts: Vec<f64> = target_id
+                .split(',')
+                .filter_map(|s| s.trim().parse::<f64>().ok())
+                .collect();
+            if parts.len() != 4 {
+                return Err("Invalid recording region.".to_string());
+            }
+            PreviewTarget::Region {
+                nx: parts[0],
+                ny: parts[1],
+                nw: parts[2],
+                nh: parts[3],
+            }
+        }
         _ => return Err("Unsupported recording target.".into()),
     };
     let id = new_project_id();
