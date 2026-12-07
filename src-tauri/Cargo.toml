@@ -1,6 +1,6 @@
 [package]
 name = "screentrics"
-version = "1.1.0"
+version = "1.2.0"
 description = "Capture, edit, and keep it."
 edition = "2024"
 
