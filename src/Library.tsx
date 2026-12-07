@@ -64,7 +64,7 @@ export default function Library({
 
   const [countdown, setCountdown] = useState<{
     seconds: number;
-    kind: "monitor" | "window";
+    kind: "monitor" | "window" | "region";
     id: string;
     label: string;
   } | null>(null);
@@ -152,10 +152,35 @@ export default function Library({
     }
   }
 
-  async function grabArea() {
+  // Listen for area selection when Screen Record -> Area is used
+  useEffect(() => {
+    let alive = true;
+    let unlisten: (() => void) | undefined;
+    void import("@tauri-apps/api/event")
+      .then(async ({ listen }) => {
+        const stop = await listen<{ nx: number; ny: number; nw: number; nh: number }>(
+          "region-record-selected",
+          (event) => {
+            const { nx, ny, nw, nh } = event.payload;
+            const targetId = `${nx.toFixed(4)},${ny.toFixed(4)},${nw.toFixed(4)},${nh.toFixed(4)}`;
+            void beginRecordingNow("region", targetId, "Area recording");
+          },
+        );
+        if (!alive) stop();
+        else unlisten = stop;
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+      unlisten?.();
+    };
+  }, []);
+
+  async function grabArea(mode: CaptureIntent = "screenshot") {
     onError("");
     onBusy(true);
     try {
+      localStorage.setItem("screentrics-region-intent", mode);
       const bounds = await invoke<{ x: number; y: number; width: number; height: number }>("primary_bounds");
       const overlay = await WebviewWindow.getByLabel("overlay");
       if (!overlay) throw new Error("The capture overlay is not available.");
@@ -165,6 +190,7 @@ export default function Library({
       await overlay.show();
       await overlay.setFocus();
     } catch (error) {
+      localStorage.removeItem("screentrics-region-intent");
       onError(messageOf(error));
       await getCurrentWindow().show();
     } finally {
@@ -172,7 +198,7 @@ export default function Library({
     }
   }
 
-  function scheduleRecording(item: SourcePreview) {
+  function scheduleRecording(item: { kind: "monitor" | "window" | "region"; id: string; label: string }) {
     setPicker(null);
     if (settings.countdown > 0) {
       setCountdown({
@@ -186,14 +212,19 @@ export default function Library({
     }
   }
 
-  async function beginRecordingNow(kind: "monitor" | "window", targetId: string, name: string) {
+  async function beginRecordingNow(kind: "monitor" | "window" | "region", targetId: string, name: string) {
     onError("");
     try {
-      if (settings.hideOnRecord && kind === "monitor") {
+      if (settings.hideOnRecord) {
         await getCurrentWindow().minimize();
-        await wait(160);
+        await wait(140);
       }
       const projectId = await invoke<string>("start_recording", { kind, targetId, name });
+      // Always surface the floating recording count widget on screen while recording
+      const widget = await WebviewWindow.getByLabel("widget").catch(() => null);
+      if (widget) {
+        await widget.show();
+      }
       setRecStatus({
         running: true,
         paused: false,
@@ -405,7 +436,7 @@ export default function Library({
                 onClick={() => setIntent("record")}
               >
                 <Icon name="record-circle" />
-                <span>Record Video</span>
+                <span>Screen Record</span>
               </button>
               <button
                 role="tab"
@@ -424,10 +455,10 @@ export default function Library({
                   <button
                     className="dock-action primary"
                     disabled={busy}
-                    onClick={() => void openSourcePicker("record", "monitor")}
+                    onClick={() => void grabArea("record")}
                   >
-                    <Icon name="display" />
-                    <span>Display</span>
+                    <Icon name="crop" />
+                    <span>Area</span>
                   </button>
                   <button
                     className="dock-action"
@@ -436,6 +467,14 @@ export default function Library({
                   >
                     <Icon name="window" />
                     <span>Window</span>
+                  </button>
+                  <button
+                    className="dock-action"
+                    disabled={busy}
+                    onClick={() => void openSourcePicker("record", "monitor")}
+                  >
+                    <Icon name="display" />
+                    <span>Display</span>
                   </button>
                   <button
                     className="countdown-chip"
@@ -451,7 +490,7 @@ export default function Library({
                 </>
               ) : (
                 <>
-                  <button className="dock-action primary" disabled={busy} onClick={() => void grabArea()}>
+                  <button className="dock-action primary" disabled={busy} onClick={() => void grabArea("screenshot")}>
                     <Icon name="crop" />
                     <span>Area</span>
                   </button>
