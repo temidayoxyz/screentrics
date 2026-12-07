@@ -20,12 +20,16 @@ export default function RegionOverlay() {
   }
 
   useEffect(() => {
+    document.documentElement.classList.add("overlay-mode");
     rootRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") void cancel();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      document.documentElement.classList.remove("overlay-mode");
+      window.removeEventListener("keydown", onKey);
+    };
   }, []);
 
   function onKeyDown(event: React.KeyboardEvent) {
@@ -57,9 +61,15 @@ export default function RegionOverlay() {
     const ny = (current.y - root.top) / root.height;
     const nw = current.w / root.width;
     const nh = current.h / root.height;
+    const intent = localStorage.getItem("screentrics-region-intent") || "screenshot";
+    localStorage.removeItem("screentrics-region-intent");
     updateBox(null);
     await getCurrentWindow().hide();
     await wait(160);
+    if (intent === "record") {
+      await emit("region-record-selected", { nx, ny, nw, nh });
+      return;
+    }
     try {
       const captured = await invoke<Captured>("capture_region", { nx, ny, nw, nh });
       await emit("region-captured", captured);
@@ -80,7 +90,7 @@ export default function RegionOverlay() {
       onPointerMove={onPointerMove}
       onPointerUp={() => void onPointerUp()}
     >
-      <p>Drag to capture an area. Esc cancels.</p>
+      <p className="overlay-hint">Drag to select an area. Press Esc to cancel.</p>
       {box && box.w > 0 && (
         <div className="selection" style={{ left: box.x, top: box.y, width: box.w, height: box.h }}>
           <span>
@@ -94,6 +104,7 @@ export default function RegionOverlay() {
   async function cancel() {
     origin.current = null;
     updateBox(null);
+    localStorage.removeItem("screentrics-region-intent");
     await getCurrentWindow().hide();
     await showMain();
   }
