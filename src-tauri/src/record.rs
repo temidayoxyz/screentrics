@@ -155,6 +155,21 @@ fn grab(target: &PreviewTarget) -> Result<(RgbaImage, [f32; 2]), String> {
             ];
             Ok((fit(image, 1280), point))
         }
+        PreviewTarget::Region { nx, ny, nw, nh } => {
+            let (monitor, mon_x, mon_y, rx, ry, rw, rh) =
+                crate::capture::capture_region_bounds(*nx, *ny, *nw, *nh)?;
+            let image = monitor
+                .capture_region(rx, ry, rw, rh)
+                .map_err(|error| format!("Could not record that area. {error}"))?;
+            let [cx, cy] = cursor_pos();
+            let origin_x = mon_x + rx as i32;
+            let origin_y = mon_y + ry as i32;
+            let point = [
+                ((cx - origin_x) as f32 / rw.max(1) as f32).clamp(0.0, 1.0),
+                ((cy - origin_y) as f32 / rh.max(1) as f32).clamp(0.0, 1.0),
+            ];
+            Ok((fit(image, 1280), point))
+        }
     }
 }
 
